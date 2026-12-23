@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.db*
+*.xmp
+*.XMP
+*.dng
+*.NEF
+*.log
+.DS_Store
+.env
+*.zip

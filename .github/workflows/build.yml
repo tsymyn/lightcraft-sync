@@ -1,0 +1,35 @@
+name: Desktop packages
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2022, platform: Windows-x64}
+          - {os: macos-15, platform: Mac}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python package_app.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LightCraft-Sync-${{ matrix.platform }}
+          path: LightCraft-Sync-${{ matrix.platform }}.zip
+          if-no-files-found: error
+          retention-days: 30
