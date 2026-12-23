@@ -67,12 +67,15 @@ class Work(QThread):
                     else:
                         if self.mode != "open" and pending:
                             self.progress.emit(f"Applying {len(pending)} verified incoming edits…")
+                            time.sleep(2)
                             session.check()
                             self.e.apply(pending)
                             rows = self.e.scan(self.progress.emit)
                             if any(r.status not in {"No XMP", "Matched"} for r in rows):
                                 raise RuntimeError("New changes detected. Scan again before launching.")
-                        self.e.verify_files([r for r in rows if r.hash])
+                        self.progress.emit("Waiting for stable sidecars…")
+                        time.sleep(2)
+                        self.e.verify_launch()
                         session.edit(exe, self.progress.emit)
                         self.e.scan(self.progress.emit)
                         msg = "LightCraft closed • History updated"
@@ -182,6 +185,7 @@ class Window(QMainWindow):
         self.busy.hide()
         stack.addWidget(self.busy)
         self.note = QLabel("Start here with LightCraft closed. Each computer needs its own local library.")
+        self.note.setTextFormat(Qt.PlainText)
         self.note.setWordWrap(True)
         stack.addWidget(self.note)
         self.table = grid(["Status", "Photo", "Catalog → sidecar"])
@@ -202,7 +206,9 @@ class Window(QMainWindow):
 
     def save(self):
         values = {k:v.text().strip() for k,v in self.inputs.items()}
-        self.config.write_text(json.dumps(dict(values, device=self.device, auto=self.auto.isChecked())))
+        tmp = self.config.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(values, device=self.device, auto=self.auto.isChecked())))
+        tmp.replace(self.config)
         return values
 
     def browse(self, key):
@@ -212,6 +218,7 @@ class Window(QMainWindow):
             path = QFileDialog.getExistingDirectory(self, "Select " + key)
         if path:
             self.inputs[key].setText(path)
+            self.save()
 
     def reset(self):
         self.engine = None
@@ -249,6 +256,7 @@ class Window(QMainWindow):
         self.work.warning.connect(self.alert)
         self.work.result.connect(self.finish)
         self.work.finished.connect(self.ready)
+        self.note.setStyleSheet("")
         self.note.setText("Keep this window open. Shared session warnings depend on cloud sync.")
         self.status.setText("Checking library…")
         self.busy.show()
@@ -259,6 +267,7 @@ class Window(QMainWindow):
 
     def alert(self, msg):
         self.note.setText(msg)
+        self.note.setStyleSheet("color:#ab4016;font-weight:600;")
         QApplication.alert(self)
         if self.work and self.work.isRunning():
             self.raise_()

@@ -10,6 +10,7 @@ import tempfile
 import time
 import uuid
 from dataclasses import dataclass
+from contextlib import closing, contextmanager
 
 MAX_XMP = 32 * 1024 * 1024
 CATALOG = ("catalog.snap", "catalog.log", "prefs.json", "view.json", "presets.json")
@@ -53,8 +54,11 @@ class History:
             CREATE INDEX IF NOT EXISTS versions ON history(path, id);
             """)
 
+    @contextmanager
     def db(self):
-        return sqlite3.connect(self.home / "versions.db", timeout=15)
+        with closing(sqlite3.connect(self.home / "versions.db", timeout=15)) as db:
+            with db:
+                yield db
 
     def remember(self, key, data):
         h = digest(data)
@@ -203,6 +207,22 @@ def describe(photo):
     return f"{photo.get('rating', '?')} stars, EV {exposure}"
 
 
+def differences(old, new):
+    fields = []
+    def walk(a,b,path):
+        if a == b or len(fields) >= 30:
+            return
+        if isinstance(a,dict) and isinstance(b,dict):
+            for k in sorted(a.keys() | b.keys()):
+                if not path and k in {"history", "edited", "versions", "albums"}:
+                    continue
+                walk(a.get(k), b.get(k), f"{path}.{k}" if path else k)
+        else:
+            fields.append(path)
+    walk(old,new,"")
+    return ", ".join(fields) or "metadata"
+
+
 class Sync:
     def __init__(self, cli, library, root, home, device="Computer"):
         self.cli = Path(cli).resolve(strict=True)
@@ -249,6 +269,13 @@ class Sync:
             if not p or p != self.root / row.side or digest(packet(p)) != row.hash:
                 raise RuntimeError("Sidecar changed during review. Wait for cloud sync and rescan.")
 
+    def verify_launch(self):
+        self.guard()
+        self.verify_files([r for r in self.rows if r.hash])
+        for r in self.rows:
+            if r.status in {"No XMP", "Missing"} and sidecar(self.root / r.photo):
+                raise RuntimeError("A new sidecar arrived. Scan again.")
+
     def scan(self, progress=lambda _: None):
         self.rows = []
         self.token = fingerprint(self.library)
@@ -269,6 +296,7 @@ class Sync:
             self.auto_write = prefs["autoWrite"]
             ids = state["selection"]["ids"]
             pending = []
+            originals = {}
             for start in range(0, len(ids), 40):
                 progress(f"Inspecting catalog {start+1} / {len(ids)}")
                 for photo in self.inspect(shadow, ids[start:start+40]):
@@ -294,6 +322,7 @@ class Sync:
                         if base == (r.side, r.hash, r.before):
                             r.status, r.after = "Matched", r.before
                         else:
+                            originals[r.id] = photo
                             pending.append(r)
                     except (ValueError, OSError) as e:
                         r.detail = str(e)
@@ -315,7 +344,7 @@ class Sync:
                     r.after = signature(preview)
                     r.status = decide(self.store.baseline(r.photo), r)
                     if r.status != "Matched":
-                        r.detail += " → " + describe(preview) + " · full XMP reread"
+                        r.detail += " → " + describe(preview) + " · " + differences(originals.pop(r.id), preview)
             self.guard()
             matches = [r for r in self.rows if r.status == "Matched"]
             self.verify_files(matches)

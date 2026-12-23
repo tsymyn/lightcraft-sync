@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - {os: windows-2022, platform: Windows-x64}
-          - {os: macos-15, platform: Mac}
+          - {os: macos-latest, platform: Mac}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
