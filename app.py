@@ -28,10 +28,14 @@ def editor(cli):
 def find_cli():
     if sys.platform == "darwin":
         return "/Applications/LightCraft.app/Contents/MacOS/lightcraft-cli"
-    for directory in [Path(os.environ.get("LOCALAPPDATA", "")) / "Programs", Path("C:/Program Files")]:
-        candidate = directory / "LightCraft" / "lightcraft-cli.exe"
-        if candidate.is_file():
-            return str(candidate)
+    roots = [Path(os.environ.get("ProgramFiles", "C:/Program Files"))]
+    if os.environ.get("LOCALAPPDATA"):
+        roots.insert(0, Path(os.environ["LOCALAPPDATA"]) / "Programs")
+    for directory in roots:
+        for parent in (directory / "ArtCraft", directory):
+            candidate = parent / "LightCraft" / "lightcraft-cli.exe"
+            if candidate.is_file():
+                return str(candidate)
     return ""
 
 
@@ -251,6 +255,7 @@ class Window(QMainWindow):
         except Exception as e:
             self.alert(str(e))
             return
+        self.peer_alert = None
         self.work = Work(self.engine, mode, selected)
         self.work.progress.connect(self.status.setText)
         self.work.warning.connect(self.alert)
@@ -271,6 +276,11 @@ class Window(QMainWindow):
         QApplication.alert(self)
         if self.work and self.work.isRunning():
             self.raise_()
+            if msg.startswith("Session warning:") and not getattr(self,"peer_alert",None):
+                self.peer_alert = QMessageBox(QMessageBox.Warning, "Check the other session", msg,
+                                              QMessageBox.Ok, self)
+                self.peer_alert.setTextFormat(Qt.PlainText)
+                self.peer_alert.open()
 
     def finish(self, text, failed):
         self.status.setText("Sync paused" if failed else text)
